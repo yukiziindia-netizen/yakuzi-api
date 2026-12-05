@@ -586,6 +586,7 @@ export class AdminService {
 
       if (search) {
         where.OR = [
+          { id: { contains: search, mode: 'insensitive' } },
           { phone: { contains: search, mode: 'insensitive' } },
           { email: { contains: search, mode: 'insensitive' } },
           {
@@ -930,6 +931,7 @@ export class AdminService {
         where.OR = [
           { name: { contains: search, mode: 'insensitive' } },
           { manufacturer: { contains: search, mode: 'insensitive' } },
+          { seller: { companyName: { contains: search, mode: 'insensitive' } } },
         ];
       }
 
