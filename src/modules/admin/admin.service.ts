@@ -4709,10 +4709,10 @@ export class AdminService {
       'invoiceNumbering.enabled': false,
       'invoiceNumbering.resetMonth': 4,
       'invoiceNumbering.resetDay': 1,
-      'invoiceNumbering.consumer.prefix': 'YKZ/INV',
+      'invoiceNumbering.consumer.prefix': 'YKZ',
       'invoiceNumbering.consumer.next': 1,
       'invoiceNumbering.consumer.resetStart': 1,
-      'invoiceNumbering.seller.prefix': 'YKZ/COM',
+      'invoiceNumbering.seller.prefix': 'YKC',
       'invoiceNumbering.seller.next': 1,
       'invoiceNumbering.seller.resetStart': 1,
       // Google Merchant Center. Off until the admin sets the account and data
