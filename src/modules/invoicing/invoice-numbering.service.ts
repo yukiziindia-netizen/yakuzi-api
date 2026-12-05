@@ -42,10 +42,42 @@ const KEY = {
 const DEFAULTS = {
   resetMonth: 4, // 1 April — the Indian financial year, matching the old scheme
   resetDay: 1,
-  prefix: { consumer: 'YKZ/INV', seller: 'YKZ/COM' } as Record<InvoiceSeries, string>,
+  prefix: { consumer: 'YKZ', seller: 'YKC' } as Record<InvoiceSeries, string>,
   start: 1,
-  padding: 4,
 };
+
+/**
+ * The GST portal (GSTR-1 / e-invoice) accepts an invoice number of at most 16
+ * characters, drawn from letters, digits, "/" and "-". A longer or differently
+ * punctuated number is rejected at upload, so every number issued here is built
+ * to fit.
+ */
+export const GST_INVOICE_NUMBER_MAX = 16;
+const MAX_SEQUENCE_DIGITS = 6;
+
+/**
+ * "<prefix>/<yy>/<yy+1>/<sequence>", e.g. YKZ/26/27/000123.
+ *
+ * No year in full, no letters other than the admin's own prefix. The sequence
+ * is zero-padded to as many digits as fit inside 16 characters (up to 6), so a
+ * short prefix gets a tidy fixed-width number. A prefix too long to leave room
+ * for even the sequence cannot be made to fit — that is logged by the caller
+ * and flagged on the settings screen — but the number is still issued rather
+ * than blocking a sale.
+ *
+ * Pure, so the 16-character guarantee is testable without a database.
+ */
+export function formatInvoiceNumber(prefix: string, periodStartYear: number, n: number): string {
+  // Strip anything the portal would reject (spaces, dots, underscores...), and
+  // stray slashes at the ends so the separator is never doubled.
+  const cleanPrefix = prefix.replace(/[^A-Za-z0-9/-]/g, '').replace(/^\/+|\/+$/g, '');
+  const yy = String(periodStartYear % 100).padStart(2, '0');
+  const yy2 = String((periodStartYear + 1) % 100).padStart(2, '0');
+  const head = cleanPrefix ? `${cleanPrefix}/${yy}/${yy2}/` : `${yy}/${yy2}/`;
+  const room = GST_INVOICE_NUMBER_MAX - head.length;
+  const digits = Math.min(MAX_SEQUENCE_DIGITS, Math.max(1, room));
+  return `${head}${String(n).padStart(digits, '0')}`;
+}
 
 const consumerLedgerKey = (orderId: string, sellerId: string) =>
   `invoiceAssigned.consumer.${orderId}.${sellerId}`;
@@ -121,6 +153,42 @@ export class InvoiceNumberingService {
     return out;
   }
 
+  /**
+   * resolveForOrder for many orders in one query: orderId → (sellerId → number).
+   * Read-only, like resolveForOrder: the tax reports must never advance the series.
+   */
+  async resolveForOrders(orderIds: string[]): Promise<Map<string, Map<string, string>>> {
+    const out = new Map<string, Map<string, string>>();
+    if (orderIds.length === 0 || !(await this.isEnabled())) return out;
+    const rows = await this.prisma.systemSetting.findMany({
+      where: { OR: orderIds.map((id) => ({ key: { startsWith: `invoiceAssigned.consumer.${id}.` } })) },
+    });
+    const prefix = 'invoiceAssigned.consumer.';
+    for (const row of rows) {
+      const rest = row.key.slice(prefix.length); // "<orderId>.<sellerId>"
+      const dot = rest.indexOf('.');
+      if (dot < 0) continue;
+      const orderId = rest.slice(0, dot);
+      const sellerId = rest.slice(dot + 1);
+      const m = out.get(orderId) ?? new Map<string, string>();
+      m.set(sellerId, row.value);
+      out.set(orderId, m);
+    }
+    return out;
+  }
+
+  /** settlementId → commission invoice number, for numbers already issued. */
+  async resolveForSettlements(settlementIds: string[]): Promise<Map<string, string>> {
+    const out = new Map<string, string>();
+    if (settlementIds.length === 0 || !(await this.isEnabled())) return out;
+    const prefix = 'invoiceAssigned.seller.';
+    const rows = await this.prisma.systemSetting.findMany({
+      where: { key: { in: settlementIds.map((id) => `${prefix}${id}`) } },
+    });
+    for (const row of rows) out.set(row.key.slice(prefix.length), row.value);
+    return out;
+  }
+
   // ── Seller (commission invoice) ───────────────────────────────────────────
 
   /** Assign — or return the already-assigned — number for one settlement. */
@@ -178,8 +246,13 @@ export class InvoiceNumberingService {
 
   private async allocateFormatted(series: InvoiceSeries, at: Date): Promise<string> {
     const [n, cfg] = await this.allocate(series, at);
-    const label = this.fyLabel(this.periodFor(at, cfg.resetMonth, cfg.resetDay));
-    return `${cfg.prefix}/${label}/${String(n).padStart(DEFAULTS.padding, '0')}`;
+    const number = formatInvoiceNumber(cfg.prefix, this.periodFor(at, cfg.resetMonth, cfg.resetDay), n);
+    if (number.length > GST_INVOICE_NUMBER_MAX) {
+      this.logger.error(
+        `Invoice number "${number}" is ${number.length} characters; the GST portal accepts at most ${GST_INVOICE_NUMBER_MAX}. Shorten the "${series}" prefix in Settings → Invoice numbering.`,
+      );
+    }
+    return number;
   }
 
   /**
@@ -259,11 +332,6 @@ export class InvoiceNumberingService {
     const y = date.getFullYear();
     const started = new Date(y, resetMonth - 1, resetDay, 0, 0, 0, 0);
     return date >= started ? y : y - 1;
-  }
-
-  /** e.g. 2026 -> "2026-27". */
-  private fyLabel(startYear: number): string {
-    return `${startYear}-${String((startYear + 1) % 100).padStart(2, '0')}`;
   }
 
   private async readInt(key: string, fallback: number): Promise<number> {

@@ -298,6 +298,24 @@ describe('checkout — a pre-order decrements nothing', () => {
     });
   });
 
+  it('takes the last unit: stock 1, quantity 1 leaves the batch at 0', async () => {
+    const { service, tx } = buildCheckout([
+      inStockItem({ batches: [{ id: 'batch-last', stock: 1 }] }),
+    ]);
+    // quantity defaults to 2 in the fixture; this buyer wants exactly one.
+    const prisma = (service as any).prisma;
+    const cart = await prisma.cart.findUnique();
+    cart.items[0].quantity = 1;
+
+    await service.checkout('buyer-1', dto());
+
+    expect(tx.productBatch.update).toHaveBeenCalledTimes(1);
+    expect(tx.productBatch.update).toHaveBeenCalledWith({
+      where: { id: 'batch-last' },
+      data: { stock: { decrement: 1 } },
+    });
+  });
+
   it('tells no sales channel that a pre-order moved stock', async () => {
     const { service, integrationEvents } = buildCheckout([preOrderItem()]);
 

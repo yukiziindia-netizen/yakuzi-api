@@ -138,6 +138,10 @@ const RULES: RouteRule[] = [
   // ── Money ────────────────────────────────────────────────────────────────
   { pattern: /^\/admin\/settlements\/[^/]+\/mark-paid$/, tab: 'settlements', writeLevel: 'full' },
   { pattern: /^\/admin\/settlements(\/|$)/, tab: 'settlements' },
+  // GST / accounts CSV exports. Financial data, so it sits with Money rather than
+  // under a new TabKey (which every restricted admin would have to be re-granted).
+  // Read-only downloads: a 'view' grant is enough.
+  { pattern: /^\/admin\/tax-reports(\/|$)/, tab: 'settlements' },
 
   // ── Content & marketing ──────────────────────────────────────────────────
   { pattern: /^\/banners(\/|$)/, methods: ['DELETE'], tab: 'banners', writeLevel: 'full' },

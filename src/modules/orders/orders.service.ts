@@ -33,6 +33,7 @@ import { AdminAlertsService } from '../mail/admin-alerts.service';
 import { SellerOrderNotifierService } from './seller-order-notifier.service';
 import { InventoryService } from '../products/services/inventory.service';
 import { IntegrationEventsService } from '../integrations/integration-events.service';
+import { excludeAbandonedForSeller } from '../admin/abandoned-checkouts.util';
 import { isPreOrder } from '../../common/utils/pre-order.util';
 
 /**
@@ -1319,13 +1320,15 @@ export class OrdersService {
 
     const where: any = {
       sellerId: seller.id,
-      // Product decision (Rishi, 2026-08-24): sellers see ALL their orders,
-      // including payment-pending ones, matching what admin sees. Payment-first
-      // safety is enforced where it matters instead: notifications stay
-      // deferred until payment succeeds (sellersNotifiedAt, unchanged), and
-      // updateShippingDetails rejects unpaid orders so one can never be
-      // accepted/shipped before the buyer pays.
-      order: {},
+      // Product decision (Rishi, 2026-08-24): sellers see their orders,
+      // including payment-pending ones. Payment-first safety is enforced where
+      // it matters instead: notifications stay deferred until payment succeeds
+      // (sellersNotifiedAt, unchanged), and updateShippingDetails rejects
+      // unpaid orders so one can never be accepted/shipped before the buyer pays.
+      // Amended (Rishi, 2026-12): checkouts the buyer abandoned at payment are
+      // NOT shown - they were never the seller's order. An order an admin
+      // cancels after payment still is. See excludeAbandonedForSeller().
+      order: { ...excludeAbandonedForSeller() },
     };
 
     if (dateFrom || dateTo) {

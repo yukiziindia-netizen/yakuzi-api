@@ -1,4 +1,9 @@
-import { InvoiceNumberingService, nextInSeries } from './invoice-numbering.service';
+import {
+  GST_INVOICE_NUMBER_MAX,
+  InvoiceNumberingService,
+  formatInvoiceNumber,
+  nextInSeries,
+} from './invoice-numbering.service';
 
 describe('nextInSeries', () => {
   it('issues the admin-set number exactly, not one after it', () => {
@@ -61,5 +66,41 @@ describe('InvoiceNumberingService gating', () => {
     // No allocation, no ledger write, ever, while disabled.
     expect(prisma.$transaction).not.toHaveBeenCalled();
     expect(prisma.systemSetting.upsert).not.toHaveBeenCalled();
+  });
+});
+
+describe('formatInvoiceNumber', () => {
+  it('uses two-digit years, no full year and no random suffix', () => {
+    expect(formatInvoiceNumber('YKZ', 2026, 123)).toBe('YKZ/26/27/000123');
+  });
+
+  it('fits the GST portal limit of 16 characters with a short prefix', () => {
+    const out = formatInvoiceNumber('YKZ', 2026, 1);
+    expect(out).toBe('YKZ/26/27/000001');
+    expect(out.length).toBeLessThanOrEqual(GST_INVOICE_NUMBER_MAX);
+  });
+
+  it('pads less when the prefix is longer, so the number still fits', () => {
+    const out = formatInvoiceNumber('YKZIN', 2026, 7);
+    expect(out).toBe('YKZIN/26/27/0007');
+    expect(out.length).toBe(16);
+  });
+
+  it('rolls the year label over at the financial-year boundary', () => {
+    expect(formatInvoiceNumber('YKZ', 2027, 1)).toBe('YKZ/27/28/000001');
+    expect(formatInvoiceNumber('YKZ', 2099, 1)).toBe('YKZ/99/00/000001');
+  });
+
+  it('strips characters the portal rejects and never doubles the separator', () => {
+    expect(formatInvoiceNumber(' ykz_inv. ', 2026, 5)).toBe('ykzinv/26/27/005');
+    expect(formatInvoiceNumber('/YKZ/', 2026, 5)).toBe('YKZ/26/27/000005');
+  });
+
+  it('works with no prefix at all', () => {
+    expect(formatInvoiceNumber('', 2026, 42)).toBe('26/27/000042');
+  });
+
+  it('cannot shrink an over-long prefix; the number grows past 16 (caller logs it)', () => {
+    expect(formatInvoiceNumber('YKZ/INV', 2026, 150).length).toBeGreaterThan(GST_INVOICE_NUMBER_MAX);
   });
 });

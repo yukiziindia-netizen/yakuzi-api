@@ -2031,10 +2031,15 @@ export class ProductsService {
           id: v.id,
           name: v.name,
           price: minPrice.toString(),
+          // Live stock is the truth. The figure stored in `options.available`
+          // is only what was typed when the catalogue variant was created, so it
+          // may stand in ONLY when nothing is listed for the variant at all.
+          // It used to stand in whenever live stock was 0, which turned a
+          // variant that had just sold its last unit back into "1 available".
           available:
             totalStock > 0
               ? totalStock.toString()
-              : v.options?.available
+              : offers.length === 0 && v.options?.available
                 ? v.options.available.toString()
                 : '0',
           // `available` is summed from batches, so a pre-order variant is

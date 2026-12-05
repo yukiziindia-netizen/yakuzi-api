@@ -225,7 +225,8 @@ export class AdminService {
    * Revenue still ignored it. One definition, used everywhere, is what stops
    * that happening again.
    */
-  private async notTestOrderWhere(): Promise<Prisma.OrderWhereInput> {
+  /** Public: the tax reports apply the same real-orders-only rule as the Orders screen. */
+  async notTestOrderWhere(): Promise<Prisma.OrderWhereInput> {
     const testPhones = this.getTestBuyerPhones();
     const { real, test } = await this.getOrderOverrides();
     return {
@@ -586,6 +587,7 @@ export class AdminService {
 
       if (search) {
         where.OR = [
+          { id: { contains: search, mode: 'insensitive' } },
           { phone: { contains: search, mode: 'insensitive' } },
           { email: { contains: search, mode: 'insensitive' } },
           {
@@ -930,6 +932,7 @@ export class AdminService {
         where.OR = [
           { name: { contains: search, mode: 'insensitive' } },
           { manufacturer: { contains: search, mode: 'insensitive' } },
+          { seller: { companyName: { contains: search, mode: 'insensitive' } } },
         ];
       }
 
@@ -1407,6 +1410,7 @@ export class AdminService {
 
     const where: Prisma.OrderWhereInput = {};
     if (status) where.orderStatus = status;
+    if (query.paymentStatus) where.paymentStatus = query.paymentStatus;
     if (buyerId) where.buyerId = buyerId;
     if (sellerId) where.items = { some: { sellerId } };
 
@@ -4705,10 +4709,10 @@ export class AdminService {
       'invoiceNumbering.enabled': false,
       'invoiceNumbering.resetMonth': 4,
       'invoiceNumbering.resetDay': 1,
-      'invoiceNumbering.consumer.prefix': 'YKZ/INV',
+      'invoiceNumbering.consumer.prefix': 'YKZ',
       'invoiceNumbering.consumer.next': 1,
       'invoiceNumbering.consumer.resetStart': 1,
-      'invoiceNumbering.seller.prefix': 'YKZ/COM',
+      'invoiceNumbering.seller.prefix': 'YKC',
       'invoiceNumbering.seller.next': 1,
       'invoiceNumbering.seller.resetStart': 1,
       // Google Merchant Center. Off until the admin sets the account and data

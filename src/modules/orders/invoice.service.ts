@@ -196,6 +196,31 @@ export class InvoiceService {
     return this.build(order, assigned);
   }
 
+  /**
+   * Invoices for a batch of orders, for the admin tax reports. Strictly a read:
+   * it uses numbers already in the ledger and never allocates one, so exporting
+   * a report can never advance the invoice series. Built by the same code that
+   * renders the PDF a buyer receives, so the report and the invoice agree.
+   */
+  async buildInvoicesForReport(
+    orderIds: string[],
+  ): Promise<Array<{ orderId: string; createdAt: Date; orderStatus: string; paymentStatus: string; invoices: Invoice[] }>> {
+    if (orderIds.length === 0) return [];
+    const orders = await this.prisma.order.findMany({
+      where: { id: { in: orderIds } },
+      include: ORDER_INCLUDE,
+      orderBy: { createdAt: 'asc' },
+    });
+    const assigned = (await this.numbering?.resolveForOrders(orders.map((o) => o.id))) ?? new Map();
+    return orders.map((o) => ({
+      orderId: o.id,
+      createdAt: o.createdAt,
+      orderStatus: o.orderStatus,
+      paymentStatus: o.paymentStatus,
+      invoices: this.build(o, assigned.get(o.id) ?? new Map()),
+    }));
+  }
+
   private async loadOrder(orderId: string): Promise<LoadedOrder | null> {
     return this.prisma.order.findUnique({
       where: { id: orderId },

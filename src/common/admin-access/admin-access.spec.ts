@@ -95,6 +95,13 @@ describe('admin route map', () => {
     });
   });
 
+  it('maps the tax-report downloads to the Money tab so restricted admins are not 403d by accident', () => {
+    expect(resolveAdminRoute('GET', '/api/admin/tax-reports/sales-register?from=2026-04-01&to=2026-04-30')).toMatchObject({
+      kind: 'tab',
+      tab: 'settlements',
+    });
+  });
+
   it('demands full edit for the risky actions in each group', () => {
     const full = (method: string, url: string) =>
       expect(resolveAdminRoute(method, url)).toMatchObject({ required: 'full' });
