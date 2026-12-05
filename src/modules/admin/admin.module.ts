@@ -15,6 +15,8 @@ import { MailModule } from '../mail/mail.module';
 import { ProductsModule } from '../products/products.module';
 import { InvoicingModule } from '../invoicing/invoicing.module';
 import { SeoModule } from '../seo/seo.module';
+import { TaxReportsController } from './tax-reports/tax-reports.controller';
+import { TaxReportsService } from './tax-reports/tax-reports.service';
 
 @Module({
   imports: [
@@ -25,10 +27,11 @@ import { SeoModule } from '../seo/seo.module';
     InvoicingModule,
     SeoModule,
   ],
-  controllers: [AdminController, PublicConfigController, PublicStatsController],
+  controllers: [AdminController, PublicConfigController, PublicStatsController, TaxReportsController],
   providers: [
     AdminService,
     PlatformStatsService,
+    TaxReportsService,
     PayoutEmailService,
     CommissionInvoiceService,
     CommissionInvoicePdfService,

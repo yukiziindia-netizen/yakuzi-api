@@ -121,6 +121,42 @@ export class InvoiceNumberingService {
     return out;
   }
 
+  /**
+   * resolveForOrder for many orders in one query: orderId → (sellerId → number).
+   * Read-only, like resolveForOrder: the tax reports must never advance the series.
+   */
+  async resolveForOrders(orderIds: string[]): Promise<Map<string, Map<string, string>>> {
+    const out = new Map<string, Map<string, string>>();
+    if (orderIds.length === 0 || !(await this.isEnabled())) return out;
+    const rows = await this.prisma.systemSetting.findMany({
+      where: { OR: orderIds.map((id) => ({ key: { startsWith: `invoiceAssigned.consumer.${id}.` } })) },
+    });
+    const prefix = 'invoiceAssigned.consumer.';
+    for (const row of rows) {
+      const rest = row.key.slice(prefix.length); // "<orderId>.<sellerId>"
+      const dot = rest.indexOf('.');
+      if (dot < 0) continue;
+      const orderId = rest.slice(0, dot);
+      const sellerId = rest.slice(dot + 1);
+      const m = out.get(orderId) ?? new Map<string, string>();
+      m.set(sellerId, row.value);
+      out.set(orderId, m);
+    }
+    return out;
+  }
+
+  /** settlementId → commission invoice number, for numbers already issued. */
+  async resolveForSettlements(settlementIds: string[]): Promise<Map<string, string>> {
+    const out = new Map<string, string>();
+    if (settlementIds.length === 0 || !(await this.isEnabled())) return out;
+    const prefix = 'invoiceAssigned.seller.';
+    const rows = await this.prisma.systemSetting.findMany({
+      where: { key: { in: settlementIds.map((id) => `${prefix}${id}`) } },
+    });
+    for (const row of rows) out.set(row.key.slice(prefix.length), row.value);
+    return out;
+  }
+
   // ── Seller (commission invoice) ───────────────────────────────────────────
 
   /** Assign — or return the already-assigned — number for one settlement. */

@@ -138,3 +138,32 @@ export function boughtLater(
     (p) => p.buyerId === group.buyerId && p.createdAt.getTime() > group.startedAt.getTime(),
   );
 }
+
+/**
+ * Prisma filter for an OrderItem's `order` relation that leaves out abandoned
+ * checkouts, for every screen a SELLER reads.
+ *
+ * A buyer who pressed Pay and never finished is auto-cancelled by the
+ * abandonment sweep. That was never an order the seller took part in (they
+ * were never notified, see Order.sellersNotifiedAt), yet it listed under their
+ * Cancelled orders and inflated their cancelled count. Admins still see these
+ * on the Abandoned checkouts tab.
+ *
+ * Same definition as the admin tab: never notified, unpaid, CANCELLED, and
+ * created after tracking began (older rows cannot be classified, so they are
+ * left visible rather than guessed at). A paid order an admin cancels was
+ * notified, so it is NOT matched here and the seller keeps seeing it.
+ * Orders still awaiting payment (PLACED) are unaffected.
+ *
+ * Returned as a NOT clause so it can be spread into any `order: {...}` filter.
+ */
+export function excludeAbandonedForSeller() {
+  return {
+    NOT: {
+      sellersNotifiedAt: null,
+      orderStatus: 'CANCELLED' as const,
+      paymentStatus: { notIn: ['SUCCESS' as const, 'PARTIAL' as const] },
+      createdAt: { gte: ABANDONMENT_TRACKING_START },
+    },
+  };
+}

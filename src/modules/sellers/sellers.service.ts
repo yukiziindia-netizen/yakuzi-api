@@ -10,6 +10,7 @@ import { IdfyService } from '../verification/idfy.service';
 import { CreateSellerProfileDto } from './dto/create-seller-profile.dto';
 import { UpdateSellerProfileDto } from './dto/update-seller-profile.dto';
 import { MailService } from '../mail/mail.service';
+import { excludeAbandonedForSeller } from '../admin/abandoned-checkouts.util';
 
 @Injectable()
 export class SellersService {
@@ -382,7 +383,7 @@ export class SellersService {
         // dashboard's own counts never disagree with the order list it links to.
         // Revenue still only counts DELIVERED (inherently paid) orders.
         (this.prisma as any).orderItem ? this.prisma.orderItem.count({
-          where: { sellerId: seller.id },
+          where: { sellerId: seller.id, order: { ...excludeAbandonedForSeller() } },
         }) : Promise.resolve(0),
         (this.prisma as any).orderItem ? this.prisma.orderItem.count({
           where: {
@@ -411,7 +412,7 @@ export class SellersService {
       ]);
 
       const orders = (this.prisma as any).orderItem ? await this.prisma.orderItem.findMany({
-        where: { sellerId: seller.id },
+        where: { sellerId: seller.id, order: { ...excludeAbandonedForSeller() } },
         take: 5,
         orderBy: { createdAt: 'desc' },
         select: {
@@ -440,7 +441,7 @@ export class SellersService {
       chartStart.setMonth(chartStart.getMonth() - 5);
 
       const chartItems = (this.prisma as any).orderItem ? await this.prisma.orderItem.findMany({
-        where: { sellerId: seller.id, order: { createdAt: { gte: chartStart } } },
+        where: { sellerId: seller.id, order: { createdAt: { gte: chartStart }, ...excludeAbandonedForSeller() } },
         select: {
           totalPrice: true,
           order: { select: { createdAt: true, orderStatus: true } },

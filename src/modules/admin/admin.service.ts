@@ -225,7 +225,8 @@ export class AdminService {
    * Revenue still ignored it. One definition, used everywhere, is what stops
    * that happening again.
    */
-  private async notTestOrderWhere(): Promise<Prisma.OrderWhereInput> {
+  /** Public: the tax reports apply the same real-orders-only rule as the Orders screen. */
+  async notTestOrderWhere(): Promise<Prisma.OrderWhereInput> {
     const testPhones = this.getTestBuyerPhones();
     const { real, test } = await this.getOrderOverrides();
     return {
@@ -1409,6 +1410,7 @@ export class AdminService {
 
     const where: Prisma.OrderWhereInput = {};
     if (status) where.orderStatus = status;
+    if (query.paymentStatus) where.paymentStatus = query.paymentStatus;
     if (buyerId) where.buyerId = buyerId;
     if (sellerId) where.items = { some: { sellerId } };
 

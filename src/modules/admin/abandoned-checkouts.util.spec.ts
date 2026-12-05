@@ -195,3 +195,25 @@ describe('ABANDONMENT_TRACKING_START', () => {
     expect(ABANDONMENT_TRACKING_START.toISOString()).toBe('2026-08-19T11:00:00.000Z');
   });
 });
+
+describe('excludeAbandonedForSeller', () => {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const { excludeAbandonedForSeller, ABANDONMENT_TRACKING_START } = require('./abandoned-checkouts.util');
+
+  it('hides exactly the abandoned-at-payment shape: never notified, unpaid, cancelled, tracked era', () => {
+    expect(excludeAbandonedForSeller()).toEqual({
+      NOT: {
+        sellersNotifiedAt: null,
+        orderStatus: 'CANCELLED',
+        paymentStatus: { notIn: ['SUCCESS', 'PARTIAL'] },
+        createdAt: { gte: ABANDONMENT_TRACKING_START },
+      },
+    });
+  });
+
+  it('is spreadable next to a date filter without clobbering it', () => {
+    const order = { createdAt: { gte: new Date('2026-09-01') }, ...excludeAbandonedForSeller() };
+    expect(order.createdAt.gte).toEqual(new Date('2026-09-01'));
+    expect(order.NOT).toBeDefined();
+  });
+});
