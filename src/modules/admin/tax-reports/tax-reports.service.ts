@@ -4,6 +4,7 @@ import { PrismaService } from '../../../database/prisma.service';
 import { InvoiceService, Invoice } from '../../orders/invoice.service';
 import { InvoiceNumberingService } from '../../invoicing/invoice-numbering.service';
 import { AdminService } from '../admin.service';
+import { buildGstrWorkbook, GstrSaleRow } from './gstr-workbook';
 import { CsvCell, istDate, istMonth, money, parseIstRange, toCsv } from './csv.util';
 
 export const TAX_REPORT_TYPES = [
@@ -15,12 +16,15 @@ export const TAX_REPORT_TYPES = [
   'credit-notes',
   'receipts',
   'parties',
+  'gstr-workbook',
 ] as const;
 export type TaxReportType = (typeof TAX_REPORT_TYPES)[number];
 
 export interface TaxReportFile {
   filename: string;
   csv: string;
+  /** Set for Excel reports; the controller sends this instead of `csv`. */
+  xlsx?: Buffer;
   rowCount: number;
 }
 
@@ -72,6 +76,8 @@ export class TaxReportsService {
         return this.creditNotes(range, tag);
       case 'receipts':
         return this.receipts(range, tag);
+      case 'gstr-workbook':
+        return this.gstrWorkbook(range, tag, from!, to!);
       default:
         throw new BadRequestException('Unknown report');
     }
@@ -345,6 +351,68 @@ export class TaxReportsService {
       p.method, Number(p.amount), p.referenceNumber ?? '', p.verificationStatus, p.order.paymentStatus, p.order.orderStatus,
     ]);
     return { filename: `receipts_${tag}.csv`, csv: toCsv(header, rows), rowCount: rows.length };
+  }
+
+  // ── 9. GSTR-1 / 3B workbook (Sale, Purchase, Working) in the CA's template layout ──
+
+  private async gstrWorkbook(range: { gte: Date; lte: Date }, tag: string, from: string, to: string): Promise<TaxReportFile> {
+    const orders = await this.paidInvoices(range, { orderStatus: { not: OrderStatus.CANCELLED } });
+    const sellers = await this.sellerInfo(orders.flatMap((o) => o.invoices.map((i) => i.sellerId)));
+    const sales: GstrSaleRow[] = [];
+    for (const o of orders) {
+      for (const inv of o.invoices) {
+        for (const t of inv.taxBreakdown) {
+          const qty = inv.lines.filter((l) => l.gstRate === t.rate).reduce((a, l) => a + l.quantity, 0);
+          sales.push({
+            invoiceNo: inv.invoiceNumber,
+            customer: inv.buyer.name,
+            orderNo: inv.orderReference,
+            gstin: inv.buyer.gstin,
+            invoiceDate: o.createdAt,
+            invoiceValue: money(t.taxableValue + t.cgst + t.sgst + t.igst),
+            rate: t.rate,
+            taxable: t.taxableValue,
+            igst: t.igst,
+            cgst: t.cgst,
+            sgst: t.sgst,
+            cess: 0,
+            stateOfSupply: sellers.get(inv.sellerId)?.state ?? '',
+            placeOfSupply: inv.placeOfSupply,
+            hsn: '', // not recorded on products today
+            qty,
+            uqc: 'NOS',
+          });
+        }
+      }
+    }
+
+    // Credit notes: paid orders cancelled in the period, taken from the same invoices.
+    const notTest = await this.admin.notTestOrderWhere();
+    const cancelled = await this.invoicesFor({
+      orderStatus: OrderStatus.CANCELLED,
+      paymentStatus: { in: PAID },
+      cancelledAt: { gte: range.gte, lte: range.lte },
+      AND: [notTest],
+    });
+    const creditNote = { taxable: 0, igst: 0, cgst: 0, sgst: 0 };
+    for (const o of cancelled) {
+      for (const inv of o.invoices) {
+        for (const t of inv.taxBreakdown) {
+          creditNote.taxable += t.taxableValue;
+          creditNote.igst += t.igst;
+          creditNote.cgst += t.cgst;
+          creditNote.sgst += t.sgst;
+        }
+      }
+    }
+
+    const xlsx = await buildGstrWorkbook({
+      companyName: 'Yukizi',
+      periodLabel: from === to ? from : `${from} to ${to}`,
+      sales,
+      creditNote,
+    });
+    return { filename: `GSTR-1_3B_${tag}.xlsx`, csv: '', xlsx, rowCount: sales.length };
   }
 
   // ── 8. Parties: sellers and GST-registered buyers ────────────────────────

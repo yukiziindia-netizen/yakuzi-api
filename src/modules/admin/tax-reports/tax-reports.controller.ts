@@ -18,7 +18,7 @@ export class TaxReportsController {
 
   @Get(':type')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Download a GST / accounts report as CSV (date range in IST)' })
+  @ApiOperation({ summary: 'Download a GST / accounts report (CSV, or the GSTR-1/3B Excel workbook) (date range in IST)' })
   async download(
     @Param('type') type: string,
     @Query('from') from: string | undefined,
@@ -29,10 +29,13 @@ export class TaxReportsController {
       throw new BadRequestException('Unknown report');
     }
     const file = await this.reports.generate(type as TaxReportType, from, to);
-    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader(
+      'Content-Type',
+      file.xlsx ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'text/csv; charset=utf-8',
+    );
     res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);
     res.setHeader('X-Row-Count', String(file.rowCount));
     res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition, X-Row-Count');
-    res.send(file.csv);
+    res.send(file.xlsx ?? file.csv);
   }
 }
