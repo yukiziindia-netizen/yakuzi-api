@@ -65,7 +65,7 @@ const CATALOG_PRODUCT = {
 
 /**
  * The client's real order, stored as the database holds it: ₹11 product,
- * ₹6 shipping, platform-shipped, and an offer that reaches its master ONLY
+ * ₹6 shipping (checkout snapshots the all-in ₹17 as unitPrice), platform-shipped, and an offer that reaches its master ONLY
  * through its variant (catalogProductId is genuinely null on the offer).
  */
 const STORED_ITEM = {
@@ -73,7 +73,7 @@ const STORED_ITEM = {
   sellerId: 'seller-1',
   orderId: 'order-1',
   quantity: 1,
-  unitPrice: 11,
+  unitPrice: 17,
   totalPrice: 17,
   createdAt: new Date('2026-10-01T00:00:00.000Z'),
   order: { fulfillmentMode: FULFILLMENT_MODE_SHIPROCKET },
