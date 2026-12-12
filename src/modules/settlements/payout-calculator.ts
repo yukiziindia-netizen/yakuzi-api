@@ -228,10 +228,23 @@ export function buildPayoutInputFromOrderItem(
     orderItem.price ??
     (offer.mrp ? offer.mrp - (offer.discount || 0) : 0);
 
+  // Checkout snapshots the buyer's ALL-IN price (SellerOffer.finalCustomerPayable
+  // = price after discount and GST, PLUS shipping) as OrderItem.unitPrice, so the
+  // snapshot already contains the shipping the buyer paid. The engine adds
+  // shipping on top of the base itself, so it must be given the product price
+  // alone: left in, shipping is counted twice and the commission is charged on
+  // it (₹99 + ₹47 shipping showed a ₹22 fee and ₹120 payout instead of ₹18 and ₹81).
+  // The buyer paid shipping once per unit, so it is taken off per unit and the
+  // engine is told the shipping total for the line, keeping gross equal to the
+  // order item's totalPrice.
+  const quantity = Number(orderItem.quantity || 1);
+  const shippingPerUnit = buyerShipping(offer);
+  const productPricePerUnit = Math.max(0, Number(baseSellingPrice) - shippingPerUnit);
+
   return {
-    baseSellingPrice: Number(baseSellingPrice),
-    quantity: Number(orderItem.quantity || 1),
-    finalShippingPrice: buyerShipping(offer),
+    baseSellingPrice: productPricePerUnit,
+    quantity,
+    finalShippingPrice: shippingPerUnit * quantity,
     sellerKeepsShipping: fulfilledBySeller,
     commissionPercent: Number(
       product.commissionPercent ??

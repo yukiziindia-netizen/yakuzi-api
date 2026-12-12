@@ -569,7 +569,7 @@ describe('the two invoices from the bug report, end to end', () => {
         {
           id: 'i',
           sellerId: 's',
-          unitPrice: 11,
+          unitPrice: 17, // all-in: checkout stores price + shipping
           quantity: 1,
           sellerOffer: {
             finalShippingPrice: 6,
@@ -586,6 +586,39 @@ describe('the two invoices from the bug report, end to end', () => {
     expect(breakdown.commission.toFixed(2)).toBe('1.65');
     expect(breakdown.commissionGst.toFixed(2)).toBe('0.30');
     expect(breakdown.netPayout.toFixed(2)).toBe('9.05');
+  });
+
+  it('(c) ₹99 product + ₹47 shipping: fee on ₹99, shipping withheld once (admin showed ₹120)', () => {
+    // Checkout stores finalCustomerPayable (₹146, shipping included) as unitPrice.
+    const item = (quantity: number) => ({
+      id: 'i',
+      sellerId: 's',
+      unitPrice: 146,
+      quantity,
+      sellerOffer: {
+        finalShippingPrice: 47,
+        shippingCharges: 47,
+        catalogProduct: rates(15, 18),
+        variant: null,
+      },
+    });
+    const one = calculateSellerPayout(buildPayoutInputFromOrderItem(item(1), false));
+    expect(one.grossAmount.toFixed(2)).toBe('146.00'); // what the buyer paid
+    expect(one.commission.toFixed(2)).toBe('14.85');
+    expect(one.commissionGst.toFixed(2)).toBe('2.67');
+    expect(one.finalShippingPrice.toFixed(2)).toBe('47.00');
+    expect(one.netPayout.toFixed(2)).toBe('81.48');
+
+    // Two units: buyer paid 2 x 146; gross must equal that, not double-count shipping.
+    const two = calculateSellerPayout(buildPayoutInputFromOrderItem(item(2), false));
+    expect(two.grossAmount.toFixed(2)).toBe('292.00');
+    expect(two.commission.toFixed(2)).toBe('29.70');
+    expect(two.netPayout.toFixed(2)).toBe('162.95');
+
+    // Self-ship: seller keeps the shipping, commission still on the product only.
+    const self = calculateSellerPayout(buildPayoutInputFromOrderItem(item(1), true));
+    expect(self.commission.toFixed(2)).toBe('14.85');
+    expect(self.netPayout.toFixed(2)).toBe('128.48');
   });
 
   it('(b) a ₹250 order at 13%/18%, no shipping', () => {
