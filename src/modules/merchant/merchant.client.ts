@@ -29,6 +29,15 @@ import { MerchantAuthService } from './merchant.auth';
  */
 const API_BASE = 'https://merchantapi.googleapis.com/products/v1';
 
+/** The fields of a listed Merchant Center product that identify it. */
+export interface ListedMerchantProduct {
+  offerId: string;
+  contentLanguage: string;
+  feedLabel: string;
+  /** Primary data source, `accounts/{account}/dataSources/{id}`. */
+  dataSource?: string;
+}
+
 @Injectable()
 export class MerchantClient {
   private readonly logger = new Logger(MerchantClient.name);
@@ -45,6 +54,46 @@ export class MerchantClient {
     const dataSource = `${account}/dataSources/${cfg.dataSourceId}`;
     const url = `${API_BASE}/${account}/productInputs:insert?dataSource=${encodeURIComponent(dataSource)}`;
     await this.post(cfg, url, product);
+  }
+
+  /**
+   * Every product currently in the Merchant Center account, from every data
+   * source, as the identifiers needed to delete one. The caller filters to its
+   * own data source — products added by hand or by another source are never
+   * this integration's to remove.
+   */
+  async listProducts(cfg: MerchantConfig): Promise<ListedMerchantProduct[]> {
+    const account = `accounts/${cfg.accountId}`;
+    const token = await this.token(cfg);
+    const out: ListedMerchantProduct[] = [];
+    let pageToken: string | undefined;
+    // 1000 is the API's page maximum. The page cap is a backstop so a
+    // misbehaving nextPageToken can never loop forever.
+    for (let page = 0; page < 50; page++) {
+      const url =
+        `${API_BASE}/${account}/products?pageSize=1000` +
+        (pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : '');
+      let data: { products?: ListedMerchantProduct[]; nextPageToken?: string };
+      try {
+        ({ data } = await axios.get(url, {
+          headers: { Authorization: `Bearer ${token}` },
+          timeout: 30000,
+        }));
+      } catch (e) {
+        throw this.explain(e as AxiosError);
+      }
+      for (const p of data.products ?? []) {
+        out.push({
+          offerId: p.offerId,
+          contentLanguage: p.contentLanguage,
+          feedLabel: p.feedLabel,
+          dataSource: p.dataSource,
+        });
+      }
+      pageToken = data.nextPageToken;
+      if (!pageToken) break;
+    }
+    return out;
   }
 
   /**
