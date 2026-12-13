@@ -305,6 +305,11 @@ model SellerOffer {
   /// the flag on purpose — "is pre-order" and "has a promised date" are the
   /// same fact, and a separate boolean could drift out of step with it.
   preOrderDeliveryDate DateTime?
+  /// Set when the seller promises delivery "N days after the order" instead of
+  /// a fixed date. preOrderDeliveryDate stays non-null (it is still the flag,
+  /// see above) and holds today + N, re-rolled every night by
+  /// PreOrderRollCron and re-derived from this column when an order is placed.
+  preOrderLeadDays     Int?
   approvalStatus       ProductApprovalStatus       @default(PENDING)
   rejectionReason      String?
   variantId            String?

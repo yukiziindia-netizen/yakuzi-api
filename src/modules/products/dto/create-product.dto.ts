@@ -11,6 +11,7 @@ import {
   IsUrl,
   IsObject,
   Min,
+  Max,
   MaxLength,
   ValidateIf,
 } from 'class-validator';
@@ -161,6 +162,13 @@ export class CreateProductDto {
   @IsOptional()
   @IsDateString()
   preOrderDeliveryDate?: string | null;
+
+  @ApiPropertyOptional({ example: 7, description: 'Deliver N days after the order instead of on a fixed date. Takes precedence over preOrderDeliveryDate.' })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(365)
+  preOrderLeadDays?: number | null;
 
   // ── Image Support ──────────────────────────────
   @ApiPropertyOptional({

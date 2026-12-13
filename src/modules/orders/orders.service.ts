@@ -34,7 +34,7 @@ import { SellerOrderNotifierService } from './seller-order-notifier.service';
 import { InventoryService } from '../products/services/inventory.service';
 import { IntegrationEventsService } from '../integrations/integration-events.service';
 import { excludeAbandonedForSeller } from '../admin/abandoned-checkouts.util';
-import { isPreOrder } from '../../common/utils/pre-order.util';
+import { isPreOrder, currentPreOrderDate } from '../../common/utils/pre-order.util';
 
 /**
  * Fields a seller may still write once the admin has locked shipping.
@@ -813,7 +813,9 @@ export class OrdersService {
           // Snapshot, not a lookup. The seller may move the listing's date
           // later; what this buyer was promised must not move with it. Same
           // rule as Order.fulfillmentMode.
-          preOrderDeliveryDate: item.sellerOffer.preOrderDeliveryDate ?? null,
+          // For an "N days after the order" listing this is today + N as of
+          // this moment, not the nightly-rolled stored date.
+          preOrderDeliveryDate: currentPreOrderDate(item.sellerOffer),
         }));
 
         await tx.orderItem.createMany({ data: orderItemsData });

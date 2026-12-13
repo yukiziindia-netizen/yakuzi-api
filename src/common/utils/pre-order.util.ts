@@ -38,6 +38,38 @@
  */
 export interface PreOrderable {
   preOrderDeliveryDate?: Date | string | null;
+  /**
+   * "Delivered N days after the order" instead of a fixed date. A lead-days
+   * listing ALSO always carries a date (today + N), so every existing gate that
+   * only names `preOrderDeliveryDate` keeps working; this field is read in
+   * addition, never instead.
+   */
+  preOrderLeadDays?: number | null;
+}
+
+/** Longest lead time a seller may promise, in days. */
+export const MAX_PRE_ORDER_LEAD_DAYS = 365;
+
+const IST_OFFSET_MS = 5.5 * 3600_000;
+const DAY_MS = 86_400_000;
+
+/** A usable lead time: a whole number of days, 1 to MAX_PRE_ORDER_LEAD_DAYS. */
+export function validLeadDays(n: unknown): n is number {
+  return typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= MAX_PRE_ORDER_LEAD_DAYS;
+}
+
+/**
+ * The delivery date for a lead time: today (India) plus `days`, as UTC midnight.
+ *
+ * Today is taken in IST because the sellers and buyers are, and the stored
+ * dates are date-only values at UTC midnight (the forms send and show
+ * `slice(0, 10)`), so "3 days" ordered at 11 pm IST on the 13th is the 16th,
+ * not the 17th.
+ */
+export function dateFromLeadDays(days: number, now: Date = new Date()): Date {
+  const ist = new Date(now.getTime() + IST_OFFSET_MS);
+  const todayIst = Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate());
+  return new Date(todayIst + days * DAY_MS);
 }
 
 /**
@@ -54,7 +86,7 @@ export interface PreOrderable {
 export function isPreOrder(offer: PreOrderable | null | undefined): boolean {
   // Loose `!= null` on purpose: it catches both a stored null and an absent
   // key in one comparison. See the note on PreOrderable about the latter.
-  return offer?.preOrderDeliveryDate != null;
+  return offer?.preOrderDeliveryDate != null || offer?.preOrderLeadDays != null;
 }
 
 /**
@@ -67,4 +99,43 @@ export function isPreOrder(offer: PreOrderable | null | undefined): boolean {
  */
 export function toPreOrderDate(src: PreOrderable): Date | null {
   return src.preOrderDeliveryDate ? new Date(src.preOrderDeliveryDate) : null;
+}
+
+/**
+ * Both pre-order columns for a write, from whatever the seller submitted.
+ *
+ *  - lead days given  -> date = today + N, leadDays = N
+ *  - a fixed date     -> that date, leadDays cleared
+ *  - neither / null   -> both cleared (pre-order off)
+ *
+ * Lead days win if both arrive. Switching a listing between the two modes
+ * therefore always leaves the pair consistent. Spread this into the data of
+ * every persist site instead of writing the date alone.
+ */
+export function preOrderFields(src: PreOrderable): {
+  preOrderDeliveryDate: Date | null;
+  preOrderLeadDays: number | null;
+} {
+  if (validLeadDays(src.preOrderLeadDays)) {
+    return {
+      preOrderDeliveryDate: dateFromLeadDays(src.preOrderLeadDays),
+      preOrderLeadDays: src.preOrderLeadDays,
+    };
+  }
+  return { preOrderDeliveryDate: toPreOrderDate(src), preOrderLeadDays: null };
+}
+
+/**
+ * The date to promise a buyer RIGHT NOW. For a lead-days listing that is
+ * today + N, recomputed so an order placed late in the day is not promised
+ * yesterday's date by a nightly roll that has not run yet; otherwise the
+ * stored date. Used for the order snapshot.
+ */
+export function currentPreOrderDate(
+  offer: PreOrderable | null | undefined,
+  now: Date = new Date(),
+): Date | null {
+  if (!offer) return null;
+  if (validLeadDays(offer.preOrderLeadDays)) return dateFromLeadDays(offer.preOrderLeadDays, now);
+  return offer.preOrderDeliveryDate ? new Date(offer.preOrderDeliveryDate) : null;
 }
