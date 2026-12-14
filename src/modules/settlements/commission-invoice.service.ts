@@ -88,9 +88,19 @@ export class CommissionInvoiceService {
     });
     if (!settlement) return null;
 
-    const assignedNumber = opts.assign
-      ? await this.numbering?.assignForSettlement(settlementId, settlement.createdAt)
-      : await this.numbering?.peekForSettlement(settlementId);
+    let assignedNumber: string | null | undefined;
+    if (opts.assign) {
+      assignedNumber = await this.numbering?.assignForSettlement(settlementId, settlement.createdAt);
+    } else {
+      assignedNumber = await this.numbering?.peekForSettlement(settlementId);
+      if (!assignedNumber) {
+        // Not issued yet. Show the number the admin's series would hand out
+        // next — in their format, not the UUID fallback — labelled so nobody
+        // mistakes it for an issued tax invoice number.
+        const upcoming = await this.numbering?.previewNextForSeller(settlement.createdAt);
+        if (upcoming) assignedNumber = `${upcoming} (preview)`;
+      }
+    }
 
     return buildCommissionInvoice(settlement, await this.issuer(), assignedNumber);
   }

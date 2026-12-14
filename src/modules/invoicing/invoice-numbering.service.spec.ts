@@ -104,3 +104,35 @@ describe('formatInvoiceNumber', () => {
     expect(formatInvoiceNumber('YKZ/INV', 2026, 150).length).toBeGreaterThan(GST_INVOICE_NUMBER_MAX);
   });
 });
+
+describe('InvoiceNumberingService.previewNextForSeller', () => {
+  const settings = (rows: Record<string, string>) => ({
+    systemSetting: {
+      findUnique: jest.fn(async ({ where }: any) => (where.key in rows ? { key: where.key, value: rows[where.key] } : null)),
+      upsert: jest.fn(),
+      createMany: jest.fn(),
+      update: jest.fn(),
+    },
+    $transaction: jest.fn(),
+    $executeRaw: jest.fn(),
+  });
+
+  it('shows the next number in the admin format and writes nothing', async () => {
+    const prisma = settings({
+      'invoiceNumbering.enabled': 'true',
+      'invoiceNumbering.seller.prefix': 'YKC',
+      'invoiceNumbering.seller.next': '45',
+      'invoiceNumbering.seller.period': '2026',
+    });
+    const svc = new InvoiceNumberingService(prisma as never);
+    expect(await svc.previewNextForSeller(new Date(2026, 11, 8))).toBe('YKC/26/27/000045');
+    expect(prisma.systemSetting.upsert).not.toHaveBeenCalled();
+    expect(prisma.systemSetting.createMany).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('is null when numbering is off', async () => {
+    const svc = new InvoiceNumberingService(settings({ 'invoiceNumbering.enabled': 'false' }) as never);
+    expect(await svc.previewNextForSeller(new Date())).toBeNull();
+  });
+});

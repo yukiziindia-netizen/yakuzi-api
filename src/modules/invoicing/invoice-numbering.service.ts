@@ -218,6 +218,33 @@ export class InvoiceNumberingService {
   }
 
   /**
+   * The number the NEXT seller invoice would get, without allocating it.
+   *
+   * For the admin's pre-payout preview: a preview must never advance the tax
+   * series (a settlement looked at but never paid would burn a number), yet
+   * showing the old UUID-derived fallback there put a number in a format the
+   * admin never configured on a document that is meant to look like the real
+   * one. Null when numbering is off. The number actually issued at payout can
+   * differ if other invoices are issued first, so callers label it provisional.
+   * Mirrors allocate() but takes no lock and writes nothing.
+   */
+  async previewNextForSeller(issuedAt: Date): Promise<string | null> {
+    if (!(await this.isEnabled())) return null;
+    const resetMonth = await this.readInt(KEY.resetMonth, DEFAULTS.resetMonth);
+    const resetDay = await this.readInt(KEY.resetDay, DEFAULTS.resetDay);
+    const prefix = await this.readStr(KEY.prefix('seller'), DEFAULTS.prefix.seller);
+    const period = this.periodFor(issuedAt, resetMonth, resetDay);
+
+    const n = nextInSeries({
+      storedPeriod: (await this.readStr(KEY.period('seller'), '')).trim(),
+      currentPeriod: String(period),
+      next: await this.readInt(KEY.next('seller'), DEFAULTS.start),
+      resetStart: await this.readInt(KEY.resetStart('seller'), DEFAULTS.start),
+    });
+    return formatInvoiceNumber(prefix, period, n);
+  }
+
+  /**
    * Mark both series' counters as belonging to the current reset-window.
    *
    * Called right after an admin saves the numbering settings. Without it, a
