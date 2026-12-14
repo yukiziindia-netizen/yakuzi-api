@@ -20,7 +20,7 @@ import { CreateProductRequestDto } from './dto/create-product-request.dto';
 import { BulkCreateProductDto } from './dto/bulk-create-product.dto';
 import { MailService } from '../mail/mail.service';
 import { OfferShipping, resolveOfferShipping } from '../../common/utils/shipping.util';
-import { isPreOrder, toPreOrderDate } from '../../common/utils/pre-order.util';
+import { isPreOrder, preOrderFields } from '../../common/utils/pre-order.util';
 
 /**
  * Match a catalog product by a condition on its seller offers.
@@ -340,7 +340,7 @@ export class ProductsService {
                 return normalized.discountMeta ?? undefined;
               })(),
               deliveryText: normalized.deliveryText,
-              preOrderDeliveryDate: toPreOrderDate(normalized),
+              ...preOrderFields(normalized),
             },
             include: { category: true, subCategory: true },
           });
@@ -389,7 +389,7 @@ export class ProductsService {
             finalShippingPrice: v.finalShippingPrice !== undefined ? Number(v.finalShippingPrice) : (normalized.finalShippingPrice ?? null),
             minimumOrderQuantity: normalized.minimumOrderQuantity ?? 1,
             maximumOrderQuantity: normalized.maximumOrderQuantity,
-            preOrderDeliveryDate: toPreOrderDate(normalized),
+            ...preOrderFields(normalized),
             discountType: normalized.discountType ?? undefined,
             discountMeta: (() => {
               if (v.discountPercent && Number(v.discountPercent) > 0) {
@@ -490,7 +490,7 @@ export class ProductsService {
           discountType: normalized.discountType,
           discountMeta: normalized.discountMeta ?? undefined,
           deliveryText: normalized.deliveryText,
-          preOrderDeliveryDate: toPreOrderDate(normalized),
+          ...preOrderFields(normalized),
         },
         include: { category: true, subCategory: true },
       });
@@ -530,7 +530,7 @@ export class ProductsService {
         finalShippingPrice: normalized.finalShippingPrice ?? null,
         minimumOrderQuantity: normalized.minimumOrderQuantity ?? 1,
         maximumOrderQuantity: normalized.maximumOrderQuantity,
-        preOrderDeliveryDate: toPreOrderDate(normalized),
+        ...preOrderFields(normalized),
         discountType: normalized.discountType,
         discountMeta: normalized.discountMeta ?? undefined,
         deliveryText: normalized.deliveryText,
@@ -631,7 +631,7 @@ export class ProductsService {
         discountType: dto.discountType,
         discountMeta: dto.discountMeta ?? undefined,
         deliveryText: dto.deliveryText,
-        preOrderDeliveryDate: toPreOrderDate(dto),
+        ...preOrderFields(dto),
         isActive: true,
         deletedAt: null,
       },
@@ -844,6 +844,7 @@ export class ProductsService {
       categoryId,
       subCategoryId,
       preOrderDeliveryDate,
+      preOrderLeadDays,
       ...productData
     } = dto;
 
@@ -891,8 +892,11 @@ export class ProductsService {
       // which also admits '20261215' and '2026-12' — forms `new Date()` turns
       // into Invalid Date and that Prisma has no documented contract for.
       // An absent key stays absent, so a partial edit cannot clear the column.
-      ...(preOrderDeliveryDate !== undefined
-        ? { preOrderDeliveryDate: toPreOrderDate(dto) }
+      // Either key present means the seller touched pre-order, and the pair is
+      // always written together (see preOrderFields) so the date and the lead
+      // time can never disagree. Neither present leaves both columns alone.
+      ...(preOrderDeliveryDate !== undefined || preOrderLeadDays !== undefined
+        ? preOrderFields(dto)
         : {}),
       ...(catalogueShipping ?? {}),
       ...(categoryId ? { category: { connect: { id: categoryId } } } : {}),
@@ -934,9 +938,9 @@ export class ProductsService {
     // and write the stock away. This is the only case the two arms differ on
     // — an explicit null is correctly "off" either way.
     const nowPreOrder =
-      dto.preOrderDeliveryDate !== undefined
-        ? dto.preOrderDeliveryDate != null // the edit decides: a date on, an explicit null off
-        : isPreOrder(product); // key absent: the seller did not touch pre-order
+      dto.preOrderDeliveryDate !== undefined || dto.preOrderLeadDays !== undefined
+        ? isPreOrder(preOrderFields(dto)) // the edit decides: a date or lead time on, explicit nulls off
+        : isPreOrder(product); // keys absent: the seller did not touch pre-order
 
     if (stock !== undefined && !nowPreOrder) {
       await this.inventoryService.updateDefaultBatch(product.id, stock);
@@ -1115,6 +1119,9 @@ export class ProductsService {
               // IS the pre-order flag (see isPreOrder), and a `select` that
               // omits the column answers "not a pre-order" with no error.
               preOrderDeliveryDate: true,
+              // Lets the seller form reopen an "N days after the order" listing
+              // in that mode instead of showing its rolled date as a fixed one.
+              preOrderLeadDays: true,
               batches: {
                 where: { stock: { gt: 0 } },
                 select: {
@@ -1147,6 +1154,7 @@ export class ProductsService {
                   // copy, so forgetting it here hides the date on exactly the
                   // offers the card ends up quoting.
                   preOrderDeliveryDate: true,
+                  preOrderLeadDays: true,
                   batches: {
                     where: { stock: { gt: 0 } },
                     select: {
@@ -1951,6 +1959,9 @@ export class ProductsService {
       preOrderDeliveryDate: sellerListing
         ? (sellerListing.preOrderDeliveryDate ?? null)
         : (bestListing?.preOrderDeliveryDate ?? null),
+      preOrderLeadDays: sellerListing
+        ? (sellerListing.preOrderLeadDays ?? null)
+        : (bestListing?.preOrderLeadDays ?? null),
       // Group seller listings
       listings: allListings.map((p: any) => {
         const batches = p.batches || [];
@@ -1985,6 +1996,7 @@ export class ProductsService {
             // the seller picker could only ever show a pre-order as sold out,
             // because `stock` is legitimately 0 for one.
             preOrderDeliveryDate: p.preOrderDeliveryDate ?? null,
+            preOrderLeadDays: p.preOrderLeadDays ?? null,
             expiryDate: batches.length > 0 ? batches[0].expiryDate : null,
             seller: p.seller,
             sellerName: p.seller?.companyName,
@@ -2049,6 +2061,7 @@ export class ProductsService {
           // same listing — a variant with one pre-order and one stocked offer
           // reports both a date and a positive `available`.
           preOrderDeliveryDate: pricedOffer?.preOrderDeliveryDate ?? null,
+          preOrderLeadDays: pricedOffer?.preOrderLeadDays ?? null,
           image: v.options?.image || null,
           sku: v.sku || v.options?.sku || '',
           serialNo: v.serialNo || '',
