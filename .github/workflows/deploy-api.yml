@@ -4,6 +4,15 @@ on:
     branches:
       - main
 
+# One deploy at a time. Two merges close together started two runs that rsynced,
+# `npm ci`d and rebuilt the same server directory simultaneously; both died
+# mid-install (npm ERR! tar ENOENT, @prisma/client postinstall) and left
+# node_modules half-written while the old process kept serving. Queue instead of
+# cancelling, so the later run still ships the latest main.
+concurrency:
+  group: deploy-api
+  cancel-in-progress: false
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
