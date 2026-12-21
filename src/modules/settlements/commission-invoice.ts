@@ -37,6 +37,12 @@ export interface CommissionInvoiceParty {
 export interface CommissionInvoice {
   /** YKZ/COM/<FY>/<settlement ref> — derived, stable, unique per settlement. */
   invoiceNumber: string;
+  /**
+   * True when `invoiceNumber` is the next number in the series, shown ahead of
+   * issue (the admin's pre-payout preview) and not yet allocated. The real
+   * number is taken when the settlement is paid.
+   */
+  isPreview?: boolean;
   invoiceDate: string;
   /** The order this commission was charged on, for the seller to reconcile. */
   orderReference: string;

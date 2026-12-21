@@ -115,6 +115,14 @@ export class CommissionInvoicePdfService {
       .fontSize(9)
       .fillColor(SLATE)
       .text('Marketplace commission', left, 58, { width, align: 'right' });
+    if (invoice.isPreview) {
+      // The number above is the next in the series, not yet allocated.
+      doc
+        .font('Helvetica-Oblique')
+        .fontSize(8)
+        .fillColor(SLATE)
+        .text('Preview: this number is confirmed when the payout is made', left, 72, { width, align: 'right' });
+    }
 
     let y = 92;
     doc

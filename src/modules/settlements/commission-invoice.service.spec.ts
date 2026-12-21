@@ -138,4 +138,41 @@ describe('CommissionInvoiceService — issuer details', () => {
 
     await expect(service.forSettlement('nope')).resolves.toBeNull();
   });
+
+  it('previews the next number in the configured series, clean, flagged as a preview', async () => {
+    const prisma = {
+      sellerSettlement: { findUnique: jest.fn().mockResolvedValue(settlementRow) },
+      systemSetting: { findMany: jest.fn().mockResolvedValue([]) },
+    };
+    const numbering = {
+      peekForSettlement: jest.fn().mockResolvedValue(null),
+      previewNextForSeller: jest.fn().mockResolvedValue('YKC/26/27/000045'),
+      assignForSettlement: jest.fn(),
+    };
+    const service = new CommissionInvoiceService(prisma as never, numbering as never);
+
+    const invoice = await service.forSettlement(settlementRow.id);
+
+    expect(invoice?.invoiceNumber).toBe('YKC/26/27/000045');
+    expect(invoice?.isPreview).toBe(true);
+    expect(numbering.assignForSettlement).not.toHaveBeenCalled();
+  });
+
+  it('is not marked a preview once a number has been issued', async () => {
+    const prisma = {
+      sellerSettlement: { findUnique: jest.fn().mockResolvedValue(settlementRow) },
+      systemSetting: { findMany: jest.fn().mockResolvedValue([]) },
+    };
+    const numbering = {
+      peekForSettlement: jest.fn().mockResolvedValue('YKC/26/27/000044'),
+      previewNextForSeller: jest.fn(),
+      assignForSettlement: jest.fn(),
+    };
+    const service = new CommissionInvoiceService(prisma as never, numbering as never);
+
+    const invoice = await service.forSettlement(settlementRow.id);
+
+    expect(invoice?.invoiceNumber).toBe('YKC/26/27/000044');
+    expect(invoice?.isPreview).toBeUndefined();
+  });
 });
