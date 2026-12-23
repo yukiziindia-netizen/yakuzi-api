@@ -117,7 +117,7 @@ export class CommissionInvoiceService {
   }
 
   /** Platform settings; anything missing degrades the document, never fails it. */
-  private async issuer(): Promise<IssuerDetails> {
+  async issuer(): Promise<IssuerDetails> {
     try {
       const rows = await this.prisma.systemSetting.findMany({
         where: { key: { in: Object.values(ISSUER_SETTING_KEYS) } },

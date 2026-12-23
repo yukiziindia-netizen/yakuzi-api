@@ -1,9 +1,11 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, Optional } from '@nestjs/common';
 import { OrderStatus, PaymentStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../../../database/prisma.service';
 import { InvoiceService, Invoice } from '../../orders/invoice.service';
 import { InvoiceNumberingService } from '../../invoicing/invoice-numbering.service';
 import { AdminService } from '../admin.service';
+import { CommissionInvoiceService } from '../../settlements/commission-invoice.service';
+import { buildCommissionInvoice } from '../../settlements/commission-invoice';
 import { buildGstrWorkbook, GstrSaleRow } from './gstr-workbook';
 import { CsvCell, istDate, istMonth, money, parseIstRange, toCsv } from './csv.util';
 
@@ -51,6 +53,9 @@ export class TaxReportsService {
     private readonly invoices: InvoiceService,
     private readonly numbering: InvoiceNumberingService,
     private readonly admin: AdminService,
+    // Optional so the CSV reports (and their tests) need not supply it; the Excel
+    // workbook's seller-commission sheet does.
+    @Optional() private readonly commissionInvoices?: CommissionInvoiceService,
   ) {}
 
   async generate(type: TaxReportType, from?: string, to?: string): Promise<TaxReportFile> {
@@ -406,13 +411,64 @@ export class TaxReportsService {
       }
     }
 
+    const commission = await this.commissionRows(range);
+
     const xlsx = await buildGstrWorkbook({
       companyName: 'Yukizi',
       periodLabel: from === to ? from : `${from} to ${to}`,
       sales,
+      commission,
       creditNote,
     });
     return { filename: `GSTR-1_3B_${tag}.xlsx`, csv: '', xlsx, rowCount: sales.length };
+  }
+
+  /**
+   * Yukizi's own supply: the commission it invoices sellers for, one row per
+   * settlement in the range, built by the same function that renders the PDF so
+   * the sheet and the invoice cannot disagree. Taxable value is the commission,
+   * tax is the GST on it, split CGST/SGST for a seller in the issuer's state and
+   * IGST otherwise.
+   */
+  private async commissionRows(range: { gte: Date; lte: Date }): Promise<GstrSaleRow[]> {
+    if (!this.commissionInvoices) return [];
+    const notTest = await this.admin.notTestOrderWhere();
+    const settlements = await this.prisma.sellerSettlement.findMany({
+      where: { createdAt: { gte: range.gte, lte: range.lte }, orderItem: { order: notTest } },
+      include: { seller: true, orderItem: { select: { orderId: true } } },
+      orderBy: { createdAt: 'asc' },
+      take: MAX_ORDERS + 1,
+    });
+    if (settlements.length > MAX_ORDERS) {
+      throw new BadRequestException(`That range holds more than ${MAX_ORDERS} settlements. Pick a shorter range.`);
+    }
+    const issuer = await this.commissionInvoices.issuer();
+    const numbers = await this.numbering.resolveForSettlements(settlements.map((x) => x.id));
+    const numberingOn = await this.numbering.isEnabled();
+    return settlements.map((x): GstrSaleRow => {
+      const inv = buildCommissionInvoice(x, issuer, numbers.get(x.id));
+      return {
+        // With numbering on, a number exists only once the payout is made; showing the
+        // fallback would put a number in a filing that the real invoice never carries.
+        invoiceNo: numbers.get(x.id) ?? (numberingOn ? 'Pending payout' : inv.invoiceNumber),
+        customer: inv.seller.name,
+        orderNo: inv.orderReference,
+        gstin: inv.seller.gstin,
+        invoiceDate: x.createdAt,
+        invoiceValue: inv.totalCharged,
+        rate: inv.gstRate ?? 0,
+        taxable: inv.commission,
+        igst: inv.igst,
+        cgst: inv.cgst,
+        sgst: inv.sgst,
+        cess: 0,
+        stateOfSupply: inv.issuer.state ?? '',
+        placeOfSupply: inv.seller.state ?? '',
+        hsn: '', // the service accounting code is not recorded
+        qty: 1,
+        uqc: 'NOS',
+      };
+    });
   }
 
   // ── 8. Parties: sellers and GST-registered buyers ────────────────────────
